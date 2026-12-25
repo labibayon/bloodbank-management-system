@@ -1,0 +1,409 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Hardened Primitives
+    // ------------------------------------------------------------------
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email == 'mahirayon912@gmail.com';
+    }
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'mahirayon912@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+    function isBloodGroup(g) {
+      return g in ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+    }
+    function isValidPhone(p) {
+      return p is string && p.size() == 11 && p.matches('^01[3-9][0-9]{8}$');
+    }
+    function isOptionalPhone(p) {
+      return p is string && p.size() <= 20 && p.matches('^(|01[3-9][0-9]{8})$');
+    }
+    function isRegisteredDonor() {
+      return isVerified() && exists(/databases/$(database)/documents/donors/$(request.auth.uid));
+    }
+
+    // ------------------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap)
+    // ------------------------------------------------------------------
+    function isValidInventory(data) {
+      return data.keys().hasAll(['bloodGroup', 'bagsAvailable', 'thresholdLow', 'thresholdCritical', 'updatedAt'])
+        && data.keys().hasOnly(['bloodGroup', 'bagsAvailable', 'thresholdLow', 'thresholdCritical', 'updatedAt'])
+        && isBloodGroup(data.bloodGroup)
+        && data.bagsAvailable is number && data.bagsAvailable >= 0 && data.bagsAvailable <= 10000
+        && data.thresholdLow is number && data.thresholdLow >= 0 && data.thresholdLow <= 1000
+        && data.thresholdCritical is number && data.thresholdCritical >= 0 && data.thresholdCritical <= 500
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'phone', 'bloodGroup', 'district', 'role', 'isDonor', 'lastDonationDate', 'smsOptIn', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'phone', 'bloodGroup', 'district', 'role', 'isDonor', 'lastDonationDate', 'smsOptIn', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && isOptionalPhone(data.phone)
+        && (data.bloodGroup == '' || isBloodGroup(data.bloodGroup))
+        && data.district is string && data.district.size() <= 60
+        && data.role in ['user', 'donor', 'admin']
+        && data.isDonor is bool
+        && data.lastDonationDate is string && data.lastDonationDate.size() <= 20
+        && data.smsOptIn is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, adminUid) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.uid is string && data.uid == adminUid && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 150
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDonor(data, donorId) {
+      return data.keys().hasAll(['uid', 'name', 'age', 'bloodGroup', 'district', 'area', 'lastDonationDate', 'available', 'totalDonations', 'smsAlertsEnabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'age', 'bloodGroup', 'district', 'area', 'lastDonationDate', 'available', 'totalDonations', 'smsAlertsEnabled', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == donorId && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.age is number && data.age >= 18 && data.age <= 60
+        && isBloodGroup(data.bloodGroup)
+        && data.district is string && data.district.size() >= 2 && data.district.size() <= 60
+        && data.area is string && data.area.size() >= 2 && data.area.size() <= 120
+        && data.lastDonationDate is string && data.lastDonationDate.size() <= 20
+        && data.available is bool
+        && data.totalDonations is number && data.totalDonations >= 0 && data.totalDonations <= 500
+        && data.smsAlertsEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRequestResponse(data, requestId) {
+      return data.keys().hasAll(['requestId', 'donorId', 'donorName', 'donorBloodGroup', 'donorAge', 'donorDistrict', 'donorPhone', 'bagsOffered', 'message', 'createdAt'])
+        && data.keys().hasOnly(['requestId', 'donorId', 'donorName', 'donorBloodGroup', 'donorAge', 'donorDistrict', 'donorPhone', 'bagsOffered', 'message', 'createdAt'])
+        && data.requestId is string && data.requestId == requestId && isValidId(data.requestId)
+        && data.donorId is string && isValidId(data.donorId)
+        && data.donorName is string && data.donorName.size() >= 2 && data.donorName.size() <= 100
+        && isBloodGroup(data.donorBloodGroup)
+        && data.donorAge is number && data.donorAge >= 18 && data.donorAge <= 60
+        && data.donorDistrict is string && data.donorDistrict.size() <= 60
+        && isOptionalPhone(data.donorPhone)
+        && data.bagsOffered is number && data.bagsOffered >= 1 && data.bagsOffered <= 5
+        && data.message is string && data.message.size() >= 3 && data.message.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDonorContact(data, donorId) {
+      return data.keys().hasAll(['ownerId', 'phone', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'phone', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == donorId && isValidId(data.ownerId)
+        && isValidPhone(data.phone)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRequest(data) {
+      return data.keys().hasAll(['requesterId', 'requesterName', 'patientName', 'bloodGroup', 'bagsNeeded', 'bagsFulfilled', 'hospital', 'location', 'district', 'reason', 'urgency', 'status', 'smsSentCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['requesterId', 'requesterName', 'patientName', 'bloodGroup', 'bagsNeeded', 'bagsFulfilled', 'hospital', 'location', 'district', 'reason', 'urgency', 'status', 'smsSentCount', 'createdAt', 'updatedAt'])
+        && data.requesterId is string && isValidId(data.requesterId)
+        && data.requesterName is string && data.requesterName.size() >= 2 && data.requesterName.size() <= 100
+        && data.patientName is string && data.patientName.size() >= 2 && data.patientName.size() <= 100
+        && isBloodGroup(data.bloodGroup)
+        && data.bagsNeeded is number && data.bagsNeeded >= 1 && data.bagsNeeded <= 20
+        && data.bagsFulfilled is number && data.bagsFulfilled >= 0 && data.bagsFulfilled <= data.bagsNeeded
+        && data.hospital is string && data.hospital.size() >= 2 && data.hospital.size() <= 160
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 200
+        && data.district is string && data.district.size() >= 2 && data.district.size() <= 60
+        && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 500
+        && data.urgency in ['normal', 'urgent', 'critical']
+        && data.status in ['pending', 'approved', 'fulfilled', 'cancelled']
+        && data.smsSentCount is number && data.smsSentCount >= 0 && data.smsSentCount <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRequestContact(data) {
+      return data.keys().hasAll(['ownerId', 'phone', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'phone', 'createdAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && isValidPhone(data.phone)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDonation(data) {
+      return data.keys().hasAll(['donorId', 'donorName', 'bloodGroup', 'bags', 'hospital', 'location', 'donationDate', 'recordedBy', 'notes', 'createdAt'])
+        && data.keys().hasOnly(['donorId', 'donorName', 'bloodGroup', 'bags', 'hospital', 'location', 'donationDate', 'recordedBy', 'notes', 'createdAt'])
+        && data.donorId is string && isValidId(data.donorId)
+        && data.donorName is string && data.donorName.size() >= 2 && data.donorName.size() <= 100
+        && isBloodGroup(data.bloodGroup)
+        && data.bags is number && data.bags >= 1 && data.bags <= 5
+        && data.hospital is string && data.hospital.size() >= 2 && data.hospital.size() <= 160
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 200
+        && data.donationDate is string && data.donationDate.size() >= 8 && data.donationDate.size() <= 20
+        && data.recordedBy is string && isValidId(data.recordedBy)
+        && data.notes is string && data.notes.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSmsAlert(data) {
+      return data.keys().hasAll(['requestId', 'bloodGroup', 'hospital', 'location', 'urgency', 'bagsNeeded', 'recipientCount', 'message', 'deliveryStatus', 'triggeredBy', 'createdAt'])
+        && data.keys().hasOnly(['requestId', 'bloodGroup', 'hospital', 'location', 'urgency', 'bagsNeeded', 'recipientCount', 'message', 'deliveryStatus', 'triggeredBy', 'createdAt'])
+        && data.requestId is string && isValidId(data.requestId)
+        && isBloodGroup(data.bloodGroup)
+        && data.hospital is string && data.hospital.size() >= 2 && data.hospital.size() <= 160
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 200
+        && data.urgency in ['urgent', 'critical']
+        && data.bagsNeeded is number && data.bagsNeeded >= 1 && data.bagsNeeded <= 20
+        && data.recipientCount is number && data.recipientCount >= 0 && data.recipientCount <= 50000
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 600
+        && data.deliveryStatus in ['queued', 'dispatched']
+        && data.triggeredBy is string && isValidId(data.triggeredBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBroadcast(data) {
+      return data.keys().hasAll(['requestId', 'bloodGroup', 'hospital', 'district', 'bagsNeeded', 'urgency', 'message', 'triggeredBy', 'createdAt'])
+        && data.keys().hasOnly(['requestId', 'bloodGroup', 'hospital', 'district', 'bagsNeeded', 'urgency', 'message', 'triggeredBy', 'createdAt'])
+        && data.requestId is string && isValidId(data.requestId)
+        && isBloodGroup(data.bloodGroup)
+        && data.hospital is string && data.hospital.size() >= 2 && data.hospital.size() <= 160
+        && data.district is string && data.district.size() >= 2 && data.district.size() <= 60
+        && data.bagsNeeded is number && data.bagsNeeded >= 1 && data.bagsNeeded <= 20
+        && data.urgency in ['urgent', 'critical']
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 500
+        && data.triggeredBy is string && isValidId(data.triggeredBy)
+        && data.createdAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Collection Rules
+    // ------------------------------------------------------------------
+
+    // 1. Real-time Blood Inventory (public aggregate counts, no PII)
+    match /inventory/{bloodGroupId} {
+      allow get: if isValidId(bloodGroupId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(bloodGroupId)
+        && isValidInventory(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(bloodGroupId)
+        && isValidInventory(incoming())
+        && incoming().bloodGroup == existing().bloodGroup
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['bagsAvailable', 'thresholdLow', 'thresholdCritical', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(bloodGroupId);
+    }
+
+    // 2. Private User Profiles (strict PII isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && (incoming().role in ['user', 'donor'] || (incoming().role == 'admin' && isBootstrapAdmin()))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'bloodGroup', 'district', 'isDonor', 'lastDonationDate', 'smsOptIn', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 3. Admins Registry (RBAC source of truth)
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminUid)
+        && isValidAdminRecord(incoming(), adminUid)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isBootstrapAdmin() && isValidId(adminUid);
+    }
+
+    // 4. Public-Safe Donor Directory (no email or phone)
+    match /donors/{donorId} {
+      allow get: if isValidId(donorId);
+      allow list: if true;
+      allow create: if isVerified() && isValidId(donorId)
+        && isValidDonor(incoming(), donorId)
+        && (isOwner(donorId) || isAdmin())
+        && (isAdmin() || incoming().totalDonations == 0)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(donorId)
+        && isValidDonor(incoming(), donorId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(donorId)
+            && incoming().totalDonations == existing().totalDonations
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'age', 'bloodGroup', 'district', 'area', 'lastDonationDate', 'available', 'smsAlertsEnabled', 'updatedAt']))
+        );
+      allow delete: if isValidId(donorId) && (isOwner(donorId) || isAdmin());
+    }
+
+    // 5. Protected Donor Contact PII (phone number only)
+    match /donorContacts/{donorId} {
+      allow get: if isValidId(donorId) && (isOwner(donorId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(donorId)
+        && isValidDonorContact(incoming(), donorId)
+        && (isOwner(donorId) || isAdmin())
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(donorId)
+        && isValidDonorContact(incoming(), donorId)
+        && incoming().ownerId == existing().ownerId
+        && (isOwner(donorId) || isAdmin())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'updatedAt']);
+      allow delete: if isValidId(donorId) && (isOwner(donorId) || isAdmin());
+    }
+
+    // 6. Public-Safe Blood Requests Board (no phone number)
+    match /requests/{requestId} {
+      allow get: if isValidId(requestId);
+      allow list: if true;
+      allow create: if isVerified() && isValidId(requestId)
+        && isValidRequest(incoming())
+        && incoming().requesterId == request.auth.uid
+        && incoming().bagsFulfilled == 0
+        && incoming().status == 'pending'
+        && incoming().smsSentCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(requestId)
+        && isValidRequest(incoming())
+        && incoming().requesterId == existing().requesterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(existing().requesterId)
+            && !(existing().status in ['fulfilled', 'cancelled'])
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(requestId);
+
+      // 6b. Protected Donor Responses / Direct Messages to Requester
+      match /responses/{responseId} {
+        allow get: if isValidId(requestId) && isValidId(responseId) && isSignedIn() && (
+          isAdmin() ||
+          existing().donorId == request.auth.uid ||
+          get(/databases/$(database)/documents/requests/$(requestId)).data.requesterId == request.auth.uid
+        );
+        allow list: if isSignedIn() && (
+          isAdmin() ||
+          resource.data.donorId == request.auth.uid ||
+          get(/databases/$(database)/documents/requests/$(requestId)).data.requesterId == request.auth.uid
+        );
+        allow create: if isRegisteredDonor() && isValidId(requestId) && isValidId(responseId)
+          && isValidRequestResponse(incoming(), requestId)
+          && incoming().donorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/requests/$(requestId))
+          && get(/databases/$(database)/documents/requests/$(requestId)).data.status in ['pending', 'approved'];
+        allow update: if false;
+        allow delete: if isValidId(requestId) && isValidId(responseId) && isSignedIn() && (
+          isAdmin() || existing().donorId == request.auth.uid
+        );
+      }
+    }
+
+    // 7. Protected Request Contact PII (accessible to owner, verified admin, or registered blood donor)
+    match /requestContacts/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (
+        existing().ownerId == request.auth.uid ||
+        isAdmin() ||
+        isRegisteredDonor()
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified() && isValidId(requestId)
+        && isValidRequestContact(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/requests/$(requestId));
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // 8. Verified Donation History
+    match /donations/{donationId} {
+      allow get: if isValidId(donationId) && isSignedIn() && (existing().donorId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.donorId == request.auth.uid);
+      allow create: if isAdmin() && isValidId(donationId)
+        && isValidDonation(incoming())
+        && incoming().recordedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(donationId)
+        && isValidDonation(incoming())
+        && incoming().donorId == existing().donorId
+        && incoming().recordedBy == existing().recordedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'location', 'hospital']);
+      allow delete: if isAdmin() && isValidId(donationId);
+    }
+
+    // 9. Urgent SMS Alert Logs & Queue
+    match /smsAlerts/{alertId} {
+      allow get: if isValidId(alertId) && isSignedIn() && (existing().triggeredBy == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.triggeredBy == request.auth.uid);
+      allow create: if isVerified() && isValidId(alertId)
+        && isValidSmsAlert(incoming())
+        && incoming().triggeredBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && (isAdmin() || incoming().deliveryStatus == 'queued');
+      allow update: if isAdmin() && isValidId(alertId)
+        && isValidSmsAlert(incoming())
+        && incoming().requestId == existing().requestId
+        && incoming().triggeredBy == existing().triggeredBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['deliveryStatus', 'recipientCount']);
+      allow delete: if isAdmin() && isValidId(alertId);
+    }
+
+    // 10. Public-Safe Urgent Broadcast Feed (no PII)
+    match /broadcasts/{broadcastId} {
+      allow get: if isValidId(broadcastId);
+      allow list: if true;
+      allow create: if isVerified() && isValidId(broadcastId)
+        && isValidBroadcast(incoming())
+        && incoming().triggeredBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(broadcastId);
+    }
+  }
+}

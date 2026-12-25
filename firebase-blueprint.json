@@ -1,0 +1,556 @@
+{
+  "entities": {
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Real-time aggregate bag count for a single blood group. Publicly readable, admin writable.",
+      "type": "object",
+      "properties": {
+        "bloodGroup": {
+          "type": "string",
+          "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"],
+          "description": "Standard ABO/Rh blood group."
+        },
+        "bagsAvailable": {
+          "type": "number",
+          "description": "Current number of whole blood bags in stock."
+        },
+        "thresholdLow": {
+          "type": "number",
+          "description": "Low-stock alert threshold."
+        },
+        "thresholdCritical": {
+          "type": "number",
+          "description": "Critical-stock alert threshold."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["bloodGroup", "bagsAvailable", "thresholdLow", "thresholdCritical", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing PII. Strictly owner or admin readable.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 150
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^(|01[3-9][0-9]{8})$"
+        },
+        "bloodGroup": {
+          "type": "string",
+          "enum": ["", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+        },
+        "district": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "donor", "admin"]
+        },
+        "isDonor": {
+          "type": "boolean"
+        },
+        "lastDonationDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "smsOptIn": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "phone", "bloodGroup", "district", "role", "isDonor", "lastDonationDate", "smsOptIn", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Explicit RBAC record granting administrator privileges to a UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 150
+        },
+        "grantedBy": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "DonorProfile": {
+      "title": "DonorProfile",
+      "description": "Public-safe registered donor listing without email or phone PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "age": {
+          "type": "number",
+          "description": "Donor age in years (must be 18 to 60 for safe donation)."
+        },
+        "bloodGroup": {
+          "type": "string",
+          "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+        },
+        "district": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "area": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "lastDonationDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "totalDonations": {
+          "type": "number"
+        },
+        "smsAlertsEnabled": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "age", "bloodGroup", "district", "area", "lastDonationDate", "available", "totalDonations", "smsAlertsEnabled", "createdAt", "updatedAt"]
+    },
+    "DonorContact": {
+      "title": "DonorContact",
+      "description": "Isolated PII phone number for a registered donor. Readable only by owner or admin.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 11,
+          "maxLength": 11,
+          "pattern": "^01[3-9][0-9]{8}$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "phone", "updatedAt"]
+    },
+    "BloodRequest": {
+      "title": "BloodRequest",
+      "description": "Public-safe blood request record without contact phone PII.",
+      "type": "object",
+      "properties": {
+        "requesterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "patientName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "bloodGroup": {
+          "type": "string",
+          "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+        },
+        "bagsNeeded": {
+          "type": "number"
+        },
+        "bagsFulfilled": {
+          "type": "number"
+        },
+        "hospital": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "location": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "district": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 500
+        },
+        "urgency": {
+          "type": "string",
+          "enum": ["normal", "urgent", "critical"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "fulfilled", "cancelled"]
+        },
+        "smsSentCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["requesterId", "requesterName", "patientName", "bloodGroup", "bagsNeeded", "bagsFulfilled", "hospital", "location", "district", "reason", "urgency", "status", "smsSentCount", "createdAt", "updatedAt"]
+    },
+    "RequestContact": {
+      "title": "RequestContact",
+      "description": "Isolated PII phone number for a blood request. Readable only by owner or admin.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 11,
+          "maxLength": 11,
+          "pattern": "^01[3-9][0-9]{8}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "phone", "createdAt"]
+    },
+    "DonationRecord": {
+      "title": "DonationRecord",
+      "description": "Verified blood donation history record. Readable by donor owner or admin, writable by admin.",
+      "type": "object",
+      "properties": {
+        "donorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "donorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "bloodGroup": {
+          "type": "string",
+          "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+        },
+        "bags": {
+          "type": "number"
+        },
+        "hospital": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "location": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "donationDate": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 20
+        },
+        "recordedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["donorId", "donorName", "bloodGroup", "bags", "hospital", "location", "donationDate", "recordedBy", "notes", "createdAt"]
+    },
+    "SmsAlertLog": {
+      "title": "SmsAlertLog",
+      "description": "Audit log of urgent SMS alert dispatches. Readable by admin or creator.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bloodGroup": {
+          "type": "string",
+          "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+        },
+        "hospital": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "urgency": {
+          "type": "string",
+          "enum": ["urgent", "critical"]
+        },
+        "bagsNeeded": {
+          "type": "number"
+        },
+        "recipientCount": {
+          "type": "number"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 600
+        },
+        "deliveryStatus": {
+          "type": "string",
+          "enum": ["queued", "dispatched"]
+        },
+        "triggeredBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["requestId", "bloodGroup", "hospital", "location", "urgency", "bagsNeeded", "recipientCount", "message", "deliveryStatus", "triggeredBy", "createdAt"]
+    },
+    "UrgentBroadcast": {
+      "title": "UrgentBroadcast",
+      "description": "Public-safe urgent blood alert feed displayed on the landing page and dashboard. Contains no PII.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bloodGroup": {
+          "type": "string",
+          "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+        },
+        "hospital": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "district": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "bagsNeeded": {
+          "type": "number"
+        },
+        "urgency": {
+          "type": "string",
+          "enum": ["urgent", "critical"]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 500
+        },
+        "triggeredBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["requestId", "bloodGroup", "hospital", "district", "bagsNeeded", "urgency", "message", "triggeredBy", "createdAt"]
+    },
+    "RequestResponse": {
+      "title": "RequestResponse",
+      "description": "Donor response/message sent directly to a blood requester. Readable by donor, requester, or admin.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "donorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "donorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "donorBloodGroup": {
+          "type": "string",
+          "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
+        },
+        "donorAge": {
+          "type": "number"
+        },
+        "donorDistrict": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "donorPhone": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^(|01[3-9][0-9]{8})$"
+        },
+        "bagsOffered": {
+          "type": "number"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["requestId", "donorId", "donorName", "donorBloodGroup", "donorAge", "donorDistrict", "donorPhone", "bagsOffered", "message", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/inventory/{bloodGroupId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Live inventory counts per blood group."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles and RBAC roles."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Administrator registry for RBAC verification."
+    },
+    "/donors/{donorId}": {
+      "schema": { "$ref": "#/entities/DonorProfile" },
+      "description": "Public-safe directory of registered blood donors (no PII)."
+    },
+    "/donorContacts/{donorId}": {
+      "schema": { "$ref": "#/entities/DonorContact" },
+      "description": "Protected donor phone numbers isolated from public directory."
+    },
+    "/requests/{requestId}": {
+      "schema": { "$ref": "#/entities/BloodRequest" },
+      "description": "Public-safe blood requests board (no contact phone PII)."
+    },
+    "/requests/{requestId}/responses/{responseId}": {
+      "schema": { "$ref": "#/entities/RequestResponse" },
+      "description": "Protected donor responses and messages to blood requesters."
+    },
+    "/requestContacts/{requestId}": {
+      "schema": { "$ref": "#/entities/RequestContact" },
+      "description": "Protected contact phone numbers for blood requests."
+    },
+    "/donations/{donationId}": {
+      "schema": { "$ref": "#/entities/DonationRecord" },
+      "description": "Verified blood donation history."
+    },
+    "/smsAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/SmsAlertLog" },
+      "description": "Urgent SMS alert logs and dispatch queue."
+    },
+    "/broadcasts/{broadcastId}": {
+      "schema": { "$ref": "#/entities/UrgentBroadcast" },
+      "description": "Public-safe urgent alert broadcasts."
+    }
+  }
+}
